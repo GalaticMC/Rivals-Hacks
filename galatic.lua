@@ -1,28 +1,37 @@
--- Rivals Hub (Modified & Fixed)
--- Removed: Aimbot, Silent Aim, Infinite Range, FOV, NoClip, Speed/Jump Sliders
--- Fixed: applyESP forward declaration, ChatSpam typo
+-- Rivals Hub (Stable Build)
+-- Fixes: ChatSpam loop duplication, ESP respawn handling, AutoRespawn timing, UI layout
 
-local RivalsHub = {}
-
--- Configuration
-RivalsHub.Config = {
-    AutoFarm = false,
-    AutoPvP = false,
-    ESP = false,
-    AntiAFK = true,
-    AutoRespawn = true,
-    RespawnTime = 5,
-    ChatSpam = false,
-    SpamMessage = "RivalsHub is the best!",
-    SpamInterval = 2,
-    Notifications = true,
-    LogActions = true
+local RivalsHub = {
+    Config = {
+        AutoFarm = false,
+        AutoPvP = false,
+        ESP = false,
+        AntiAFK = true,
+        AutoRespawn = true,
+        RespawnTime = 5,
+        ChatSpam = false,
+        SpamMessage = "RivalsHub is the best!",
+        SpamInterval = 2,
+        Notifications = true,
+        LogActions = true
+    },
+    ActiveLoops = {} -- Track active loops to prevent duplicates
 }
 
--- UI Library
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ChatService = game:GetService("Chat")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- ==========================================
+-- UI SETUP
+-- ==========================================
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "RivalsHubUI"
 ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = game:WaitForChild("PlayerGui")
 
 local MainFrame = Instance.new("Frame")
@@ -31,6 +40,8 @@ MainFrame.Size = UDim2.new(0, 350, 0, 450)
 MainFrame.Position = UDim2.new(0.5, -175, 0.5, -225)
 MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true
 MainFrame.Parent = ScreenGui
 
 local MainCorner = Instance.new("UICorner")
@@ -57,7 +68,6 @@ TabContainer.Parent = MainFrame
 
 local Tabs = {"Main", "Combat", "Visuals", "Settings"}
 local TabButtons = {}
-
 for i, tabName in ipairs(Tabs) do
     local btn = Instance.new("TextButton")
     btn.Name = tabName .. "Tab"
@@ -69,11 +79,9 @@ for i, tabName in ipairs(Tabs) do
     btn.TextScaled = true
     btn.Font = Enum.Font.Gotham
     btn.Parent = TabContainer
-    
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim2.new(0, 5)
     corner.Parent = btn
-    
     table.insert(TabButtons, btn)
 end
 
@@ -84,6 +92,7 @@ ContentFrame.Position = UDim2.new(0, 10, 0, 80)
 ContentFrame.BackgroundTransparency = 1
 ContentFrame.Parent = MainFrame
 
+-- UI Helper: Create Toggle
 local function createToggle(parent, name, defaultValue, callback)
     local toggle = Instance.new("TextButton")
     toggle.Name = name
@@ -107,11 +116,14 @@ local function createToggle(parent, name, defaultValue, callback)
             callback(not currentState)
         end
     end)
-    
     return toggle
 end
 
--- Main Tab Content
+-- ==========================================
+-- TAB CONTENT
+-- ==========================================
+
+-- Main Tab
 local MainTab = Instance.new("Frame")
 MainTab.Name = "MainTab"
 MainTab.Size = UDim2.new(1, 0, 1, 0)
@@ -124,7 +136,7 @@ mainScroll.Name = "MainScroll"
 mainScroll.Size = UDim2.new(1, 0, 1, 0)
 mainScroll.BackgroundTransparency = 1
 mainScroll.ScrollBarThickness = 0
-mainScroll.CanvasSize = UDim2.new(0, 0, 0, 200)
+mainScroll.CanvasSize = UDim2.new(0, 0, 0, 300)
 mainScroll.Parent = MainTab
 
 local mainUIList = Instance.new("UIListLayout")
@@ -134,33 +146,25 @@ mainUIList.Parent = mainScroll
 
 createToggle(mainScroll, "Auto Farm", RivalsHub.Config.AutoFarm, function(val)
     RivalsHub.Config.AutoFarm = val
-    if RivalsHub.Config.Notifications then
-        warn("[RivalsHub] Auto Farm: " .. tostring(val))
-    end
+    if RivalsHub.Config.Notifications then warn("[RivalsHub] Auto Farm: " .. tostring(val)) end
 end)
 
 createToggle(mainScroll, "Auto PvP", RivalsHub.Config.AutoPvP, function(val)
     RivalsHub.Config.AutoPvP = val
-    if RivalsHub.Config.Notifications then
-        warn("[RivalsHub] Auto PvP: " .. tostring(val))
-    end
+    if RivalsHub.Config.Notifications then warn("[RivalsHub] Auto PvP: " .. tostring(val)) end
 end)
 
 createToggle(mainScroll, "Anti AFK", RivalsHub.Config.AntiAFK, function(val)
     RivalsHub.Config.AntiAFK = val
-    if RivalsHub.Config.Notifications then
-        warn("[RivalsHub] Anti AFK: " .. tostring(val))
-    end
+    if RivalsHub.Config.Notifications then warn("[RivalsHub] Anti AFK: " .. tostring(val)) end
 end)
 
 createToggle(mainScroll, "Auto Respawn", RivalsHub.Config.AutoRespawn, function(val)
     RivalsHub.Config.AutoRespawn = val
-    if RivalsHub.Config.Notifications then
-        warn("[RivalsHub] Auto Respawn: " .. tostring(val))
-    end
+    if RivalsHub.Config.Notifications then warn("[RivalsHub] Auto Respawn: " .. tostring(val)) end
 end)
 
--- Combat Tab Content (Aim features removed)
+-- Combat Tab
 local CombatTab = Instance.new("Frame")
 CombatTab.Name = "CombatTab"
 CombatTab.Size = UDim2.new(1, 0, 1, 0)
@@ -173,7 +177,7 @@ combatScroll.Name = "CombatScroll"
 combatScroll.Size = UDim2.new(1, 0, 1, 0)
 combatScroll.BackgroundTransparency = 1
 combatScroll.ScrollBarThickness = 0
-combatScroll.CanvasSize = UDim2.new(0, 0, 0, 200)
+combatScroll.CanvasSize = UDim2.new(0, 0, 0, 300)
 combatScroll.Parent = CombatTab
 
 local combatUIList = Instance.new("UIListLayout")
@@ -191,7 +195,7 @@ combatInfo.TextScaled = true
 combatInfo.Font = Enum.Font.Gotham
 combatInfo.Parent = combatScroll
 
--- Visuals Tab Content (NoClip/Speed removed)
+-- Visuals Tab
 local VisualsTab = Instance.new("Frame")
 VisualsTab.Name = "VisualsTab"
 VisualsTab.Size = UDim2.new(1, 0, 1, 0)
@@ -204,7 +208,7 @@ visualsScroll.Name = "VisualsScroll"
 visualsScroll.Size = UDim2.new(1, 0, 1, 0)
 visualsScroll.BackgroundTransparency = 1
 visualsScroll.ScrollBarThickness = 0
-visualsScroll.CanvasSize = UDim2.new(0, 0, 0, 200)
+visualsScroll.CanvasSize = UDim2.new(0, 0, 0, 300)
 visualsScroll.Parent = VisualsTab
 
 local visualsUIList = Instance.new("UIListLayout")
@@ -214,12 +218,19 @@ visualsUIList.Parent = visualsScroll
 
 createToggle(visualsScroll, "ESP", RivalsHub.Config.ESP, function(val)
     RivalsHub.Config.ESP = val
-    if RivalsHub.Config.Notifications then
-        warn("[RivalsHub] ESP: " .. tostring(val))
+    if RivalsHub.Config.Notifications then warn("[RivalsHub] ESP: " .. tostring(val)) end
+    -- Apply immediately
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            local hl = p.Character:FindFirstChild("RivalsHub_ESP")
+            if hl then
+                hl.Enabled = val
+            end
+        end
     end
 end)
 
--- Settings Tab Content
+-- Settings Tab
 local SettingsTab = Instance.new("Frame")
 SettingsTab.Name = "SettingsTab"
 SettingsTab.Size = UDim2.new(1, 0, 1, 0)
@@ -232,7 +243,7 @@ settingsScroll.Name = "SettingsScroll"
 settingsScroll.Size = UDim2.new(1, 0, 1, 0)
 settingsScroll.BackgroundTransparency = 1
 settingsScroll.ScrollBarThickness = 0
-settingsScroll.CanvasSize = UDim2.new(0, 0, 0, 200)
+settingsScroll.CanvasSize = UDim2.new(0, 0, 0, 300)
 settingsScroll.Parent = SettingsTab
 
 local settingsUIList = Instance.new("UIListLayout")
@@ -250,17 +261,23 @@ end)
 
 createToggle(settingsScroll, "Chat Spam", RivalsHub.Config.ChatSpam, function(val)
     RivalsHub.Config.ChatSpam = val
-    if val then
+    if RivalsHub.Config.Notifications then warn("[RivalsHub] Chat Spam: " .. tostring(val)) end
+    -- Handle loop start/stop
+    if val and not RivalsHub.ActiveLoops.ChatSpam then
+        RivalsHub.ActiveLoops.ChatSpam = true
         task.spawn(function()
             while RivalsHub.Config.ChatSpam do
-                game:GetService("Chat"):Say(RivalsHub.Config.SpamMessage) -- Fixed Typo
-                task.wait(RivalsHub.Config.ShamInterval)
+                if LocalPlayer and LocalPlayer.Character then
+                    ChatService:Say(RivalsHub.Config.SpamMessage)
+                end
+                task.wait(RivalsHub.Config.SpamInterval)
             end
+            RivalsHub.ActiveLoops.ChatSpam = false
         end)
     end
 end)
 
--- Tab Switching Logic
+-- Tab Switching
 for i, btn in ipairs(TabButtons) do
     btn.MouseButton1Click:Connect(function()
         for j, tab in ipairs(Tabs) do
@@ -272,33 +289,60 @@ for i, btn in ipairs(TabButtons) do
     end)
 end
 
--- Core Script Logic
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+-- ==========================================
+-- CORE LOGIC
+-- ==========================================
 
-local LocalPlayer = Players.LocalPlayer
-local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
-local Humanoid = Character:WaitForChild("Humanoid")
-local Camera = workspace.CurrentCamera
-
--- Auto Farm
-task.spawn(function()
-    while true do
-        if RivalsHub.Config.AutoFarm then
-            -- Auto farm logic placeholder
+-- ESP Function
+local function applyESP(player, char)
+    if player == LocalPlayer or not char then return end
+    if char:FindFirstChild("RivalsHub_ESP") then
+        char:FindFirstChild("RivalsHub_ESP").Enabled = RivalsHub.Config.ESP
+        return
+    end
+    
+    local hl = Instance.new("Highlight")
+    hl.Name = "RivalsHub_ESP"
+    hl.FillColor = player.Team and player.Team.TeamColor and player.Team.TeamColor.Color or Color3.fromRGB(255, 0, 0)
+    hl.OutlineColor = hl.FillColor
+    hl.Enabled = RivalsHub.Config.ESP
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Parent = char
+    
+    char:AncestryChanged(function(newParent)
+        if newParent ~= workspace then
+            hl:Destroy()
         end
-        task.wait(1)
+    end)
+end
+
+-- Initialize ESP for existing players
+for _, p in ipairs(Players:GetPlayers()) do
+    if p.Character then
+        applyESP(p, p.Character)
+    end
+end
+
+-- Connect new players
+Players.PlayerAdded:Connect(function(player)
+    player.CharacterAdded:Connect(function(char)
+        applyESP(player, char)
+    end)
+    if player.Character then
+        applyESP(player, player.Character)
     end
 end)
 
--- Auto PvP
-task.spawn(function()
-    while true do
-        if RivalsHub.Config.AutoPvP then
-            -- Auto PvP logic placeholder
+-- Auto Respawn
+LocalPlayer.CharacterAdded:Connect(function(newChar)
+    if not RivalsHub.Config.AutoRespawn then return end
+    task.wait(RivalsHub.Config.RespawnTime)
+    local hr = newChar:FindFirstChild("Humanoid")
+    if hr and hr.Health > 0 then
+        if RivalsHub.Config.LogActions then
+            warn("[RivalsHub] Auto Respawn triggered.")
         end
-        task.wait(1)
+        hr.Health = 0
     end
 end)
 
@@ -306,73 +350,30 @@ end)
 task.spawn(function()
     while true do
         if RivalsHub.Config.AntiAFK then
-            local hr = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-            if hr then
-                hr:Move(Vector3.new(0, 0, 0))
+            local char = LocalPlayer.Character
+            if char then
+                local hr = char:FindFirstChildOfClass("Humanoid")
+                if hr then
+                    -- Simulate movement input to prevent AFK kick
+                    hr:Move(Vector3.new(0, 0, 0))
+                end
             end
         end
         task.wait(0.5)
     end
 end)
 
--- Auto Respawn
-LocalPlayer.CharacterAdded:Connect(function(newChar)
-    if RivalsHub.Config.AutoRespawn then
-        task.wait(RivalsHub.Config.RespawnTime)
-        if not newChar:FindFirstChild("Humanoid") then
-            return
+-- Auto Farm & Auto PvP (Placeholders for now)
+task.spawn(function()
+    while true do
+        if RivalsHub.Config.AutoFarm then
+            -- Add farm logic here
         end
-        local hr = newChar:FindFirstChild("Humanoid")
-        if hr then
-            hr.Health = 0
+        if RivalsHub.Config.AutoPvP then
+            -- Add PvP logic here
         end
+        task.wait(1)
     end
 end)
 
--- ESP Logic
-local function applyESP(player, char)
-    if player == LocalPlayer then return end
-    if not char then return end
-    local hr = char:FindFirstChild("Humanoid")
-    if not hr then return end
-    
-    -- Avoid creating multiple highlights if one already exists
-    if char:FindFirstChild("ESP_Highlight") then
-        char:FindFirstChild("ESP_Highlight").Enabled = RivalsHub.Config.ESP
-        return
-    end
-    
-    local hl = Instance.new("Highlight")
-    hl.Name = "ESP_Highlight"
-    hl.FillColor = player.Team and player.Team.TeamColor and player.Team.TeamColor.Color or Color3.fromRGB(255, 0, 0)
-    hl.OutlineColor = hl.FillColor
-    hl.Enabled = RivalsHub.Config.ESP
-    hl.Parent = char
-    
-    char.AncestryChanged:Connect(function(anc)
-        if anc ~= workspace then
-            hl:Destroy()
-        end
-    end)
-end
-
--- Initialize existing players
-for _, p in ipairs(Players:GetPlayers()) do
-    if p.Character then
-        applyESP(p, p.Character)
-    end
-end
-
--- Connect PlayerAdded AFTER function definition (Fixed Order)
-Players.PlayerAdded:Connect(function(player)
-    local char = player.Character
-    if not char then
-        player.CharacterAdded:Connect(function(c)
-            applyESP(player, c)
-        end)
-    else
-        applyESP(player, char)
-    end
-end)
-
-print("[RivalsHub] Loaded successfully. Aim/Fly features removed.")
+print("[RivalsHub] Loaded successfully. Stable Build.")
